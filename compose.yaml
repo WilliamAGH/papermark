@@ -241,42 +241,54 @@ services:
     - /bin/sh
     - -c
     command:
-    - 'set -eu
-
+    - |
+      set -eu
       mc alias set local http://minio:9000 "$${MINIO_ROOT_USER}" "$${MINIO_ROOT_PASSWORD}"
-
       mc ready local >/dev/null
-
       mc mb --ignore-existing "local/$${MINIO_BUCKET}"
-
       mc anonymous set none "local/$${MINIO_BUCKET}"
-
       # Both commands reconcile an existing name, including rotated credentials
-
       # and policy content, so a retained MinIO volume is safe to initialize again.
-
       mc admin user add local "$${MINIO_ACCESS_KEY}" "$${MINIO_SECRET_KEY}"
-
-      mc admin policy create local papermark /etc/minio/papermark-policy.json
-
+      cat <<EOF > /tmp/papermark-policy.json
+      {
+        "Version": "2012-10-17",
+        "Statement": [
+          {
+            "Effect": "Allow",
+            "Action": [
+              "s3:GetBucketLocation",
+              "s3:ListBucket",
+              "s3:ListBucketMultipartUploads"
+            ],
+            "Resource": ["arn:aws:s3:::$${MINIO_BUCKET}"]
+          },
+          {
+            "Effect": "Allow",
+            "Action": [
+              "s3:AbortMultipartUpload",
+              "s3:DeleteObject",
+              "s3:GetObject",
+              "s3:ListMultipartUploadParts",
+              "s3:PutObject"
+            ],
+            "Resource": ["arn:aws:s3:::$${MINIO_BUCKET}/*"]
+          }
+        ]
+      }
+      EOF
+      mc admin policy create local papermark /tmp/papermark-policy.json
+      rm -f /tmp/papermark-policy.json
       mc admin policy attach local papermark --user "$${MINIO_ACCESS_KEY}"
-
       mc stat "local/$${MINIO_BUCKET}" >/dev/null
-
       mc admin user info local "$${MINIO_ACCESS_KEY}" >/dev/null
-
       mc admin policy info local papermark >/dev/null
-
-      '
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:?Set MINIO_ROOT_USER}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD}
       MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:?Set MINIO_ACCESS_KEY}
       MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:?Set MINIO_SECRET_KEY}
       MINIO_BUCKET: ${MINIO_BUCKET:?Set MINIO_BUCKET}
-    configs:
-    - source: minio-policy
-      target: /etc/minio/papermark-policy.json
     depends_on:
       minio:
         condition: service_healthy
@@ -297,14 +309,3 @@ volumes:
   postgres-data: null
   redis-data: null
   minio-data: null
-configs:
-  minio-policy:
-    content: "{\n  \"Version\": \"2012-10-17\",\n  \"Statement\": [\n    {\n     \
-      \ \"Effect\": \"Allow\",\n      \"Action\": [\n        \"s3:GetBucketLocation\"\
-      ,\n        \"s3:ListBucket\",\n        \"s3:ListBucketMultipartUploads\"\n \
-      \     ],\n      \"Resource\": [\"arn:aws:s3:::${MINIO_BUCKET:?Set MINIO_BUCKET}\"\
-      ]\n    },\n    {\n      \"Effect\": \"Allow\",\n      \"Action\": [\n      \
-      \  \"s3:AbortMultipartUpload\",\n        \"s3:DeleteObject\",\n        \"s3:GetObject\"\
-      ,\n        \"s3:ListMultipartUploadParts\",\n        \"s3:PutObject\"\n    \
-      \  ],\n      \"Resource\": [\"arn:aws:s3:::${MINIO_BUCKET:?Set MINIO_BUCKET}/*\"\
-      ]\n    }\n  ]\n}\n"
